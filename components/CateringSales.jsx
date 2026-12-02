@@ -447,7 +447,12 @@ export default function CateringSales({ data, userRole }) {
         </div>
       )}
 
-      {cols && <OutboundTrendGrid metrics={metrics} isAdmin={isAdmin} />}
+      {cols && (
+        <OutboundTrendGrid
+          metrics={metrics.filter(r => r.metric !== '# Calls/Week(Planned)' && r.metric !== '# Calls/Week(Additional)')}
+          isAdmin={isAdmin}
+        />
+      )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: 12 }}>
         <div className="toggle-group">
