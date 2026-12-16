@@ -49,9 +49,10 @@ function sumSC(data, viewKey, sub, openLocs) {
     if (rows.length && rows[0].cat != null && rows[0].sub == null) labelKey = 'cat';
     for (const row of rows) {
       const key = String(row.sub ?? row.cat ?? '');
-      if (!combined[key]) combined[key] = { actual: 0, ly: 0, lk: labelKey };
+      if (!combined[key]) combined[key] = { actual: 0, ly: 0, budget: 0, hasBudget: false, isTotal: !!row.isTotal, lk: labelKey };
       combined[key].actual += row.actual || 0;
       combined[key].ly     += row.ly     || 0;
+      if (row.budget != null) { combined[key].budget += row.budget; combined[key].hasBudget = true; }
     }
   }
   if (!Object.keys(combined).length) return null;
@@ -61,6 +62,8 @@ function sumSC(data, viewKey, sub, openLocs) {
     ly: v.ly,
     varD: v.actual - v.ly,
     varP: v.ly !== 0 ? (v.actual - v.ly) / Math.abs(v.ly) : 'NA',
+    isTotal: v.isTotal,
+    ...(v.hasBudget ? { budget: v.budget } : {}),
   }));
 }
 
@@ -277,6 +280,10 @@ export default function Sales({ data, prevData, openOnly, setOpenOnly, openLocSe
       tableData = [...subData, { [labelKey]: 'Total', actual: tActual, ly: tLY, varD: tVarD, varP: tVarP, _isTotal: true }];
     }
 
+    // Budget only ever exists on a section's Total line (PTD/YTD views) — show
+    // the Budget columns only when that line actually carried one.
+    const hasBudgetCol = tableData.some(r => typeof r.budget === 'number');
+
     tableHeaders = [
       { label: 'Sub-Category' },
       { label: 'Actual', cls: 'right' },
@@ -284,12 +291,27 @@ export default function Sales({ data, prevData, openOnly, setOpenOnly, openLocSe
       { label: 'LY', cls: 'right' },
       { label: <>Var $ <span style={{ textTransform: 'none', fontSize: '0.85em' }}>vs</span> LY</>, cls: 'right' },
       { label: <>Var % <span style={{ textTransform: 'none', fontSize: '0.85em' }}>vs</span> LY</>, cls: 'right' },
+      ...(hasBudgetCol ? [
+        { label: 'Budget', cls: 'right' },
+        { label: <>Var $ <span style={{ textTransform: 'none', fontSize: '0.85em' }}>vs</span> Bud</>, cls: 'right' },
+        { label: <>Var % <span style={{ textTransform: 'none', fontSize: '0.85em' }}>vs</span> Bud</>, cls: 'right' },
+      ] : []),
     ];
     const prevSub = prevSCAll ? prevSCAll[sub] : null;
-    tableRows = tableData.map(r => ({
-      _cls: (r.isTotal || r._isTotal || /^total/i.test(r[labelKey] || '')) ? 'total-row' : '',
-      cells: [r[labelKey], fmt$(r.actual), ...(isWeekly ? [lwCellFrom(prevSub, labelKey, r[labelKey], r.actual)] : []), fmt$(r.ly), fmt$(r.varD), fmtVarColored(r.varP)],
-    }));
+    tableRows = tableData.map(r => {
+      const budget   = typeof r.budget === 'number' ? r.budget : null;
+      const varDBud  = budget != null ? r.actual - budget : null;
+      const varPBud  = budget != null && budget !== 0 ? varDBud / Math.abs(budget) : null;
+      return {
+        _cls: (r.isTotal || r._isTotal || /^total/i.test(r[labelKey] || '')) ? 'total-row' : '',
+        cells: [
+          r[labelKey], fmt$(r.actual),
+          ...(isWeekly ? [lwCellFrom(prevSub, labelKey, r[labelKey], r.actual)] : []),
+          fmt$(r.ly), fmt$(r.varD), fmtVarColored(r.varP),
+          ...(hasBudgetCol ? [fmt$(budget), fmt$(varDBud), fmtVarColored(varPBud)] : []),
+        ],
+      };
+    });
   }
 
   const chartBudget = showBudget
