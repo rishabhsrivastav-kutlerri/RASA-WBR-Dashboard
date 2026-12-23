@@ -117,17 +117,27 @@ const CODE_VERSION = crypto.createHash('sha1')
   .update(PARSER_SOURCE_FILES.map(p => { try { return fs.readFileSync(p); } catch { return 'MISSING'; } }).join(''))
   .digest('hex');
 
-// Fingerprint = hash of every input file's name + content that could affect
-// this item's parsed output, plus CODE_VERSION above. Content-based, not
-// mtime-based — a fresh git clone resets every file's mtime to checkout
-// time, so mtime can't tell "changed" from "unchanged" across deploys the
-// way file content can.
+// Fingerprint = hash of every input file's REPO-RELATIVE name + content that
+// could affect this item's parsed output, plus CODE_VERSION above. Content-based,
+// not mtime-based — a fresh git clone resets every file's mtime to checkout time,
+// so mtime can't tell "changed" from "unchanged" across deploys the way file
+// content can. The path is folded in RELATIVE to ROOT (and with '/' separators)
+// rather than absolute: the git-tracked cache is generated on one machine and
+// read on Vercel, where the absolute prefix differs (/Users/… vs /vercel/path0/…)
+// — an absolute path would make every fingerprint mismatch there, re-parsing
+// every week on every build.
+function relKey(p) {
+  return path.relative(ROOT, p).split(path.sep).join('/');
+}
 function fingerprint(filePaths) {
   const hash = crypto.createHash('sha1');
   hash.update(CODE_VERSION);
-  for (const p of filePaths.slice().sort()) {
-    hash.update(p);
-    try { hash.update(fs.readFileSync(p)); } catch { hash.update('MISSING'); }
+  const entries = filePaths
+    .map((p) => ({ rel: relKey(p), abs: p }))
+    .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  for (const { rel, abs } of entries) {
+    hash.update(rel);
+    try { hash.update(fs.readFileSync(abs)); } catch { hash.update('MISSING'); }
   }
   return hash.digest('hex');
 }
