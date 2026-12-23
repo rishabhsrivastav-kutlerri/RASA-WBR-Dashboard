@@ -82,12 +82,20 @@ async function mapLimit(items, limit, fn) {
   return results;
 }
 
-// Vercel restores .next/cache from the previous successful deploy before
-// running the build, so a fingerprint + cached-output pair written here
-// survives across deploys. Every admin upload changes exactly one file, so
-// without this every deploy re-parses all weeks/scorecards from scratch —
-// this lets unchanged ones skip straight to their last computed result.
-const CACHE_DIR = path.join(ROOT, '.next', 'cache', 'precompute-cache');
+// The parse cache (fingerprint + computed output per week/scorecard) is kept in
+// a GIT-TRACKED dir, not .next/cache. Vercel only *sometimes* restores
+// .next/cache across deploys (cold/evicted caches re-parse everything), so a
+// committed cache is the only way to guarantee that an unchanged week is never
+// re-parsed on the build server. Behaviour:
+//   • Admin data upload (one week's xlsx changes) → only that week's
+//     fingerprint mismatches → only that week re-parses on Vercel (~16s); the
+//     other 31 are committed-cache hits. ("sirf jo week update hua.")
+//   • Parser code change → CODE_VERSION changes → every fingerprint changes.
+//     Regenerate locally (`npm run precompute`, fast) and commit the refreshed
+//     cache so Vercel re-parses nothing.
+// A stale/missing entry is self-healing: its fingerprint simply won't match and
+// that one item re-parses fresh — never wrong data.
+const CACHE_DIR = path.join(ROOT, 'precompute-cache');
 
 function writeJson(relPath, data) {
   const file = path.join(OUT, relPath);
